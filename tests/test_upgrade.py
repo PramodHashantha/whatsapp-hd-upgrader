@@ -85,6 +85,36 @@ def test_folder_with_spaces_and_unicode(tmp_path, jpeg):
     assert len(run.upgraded) == 2 and run.backup_dir.startswith(folder + "_lowres_backup")
 
 
+def test_subfolders_upgrade_and_restore_in_place(tmp_path, jpeg):
+    folder = tmp_path / "Photos"
+    hd_dir = tmp_path / "cache"
+    rels = ["IMG-20261127-WA0001.jpg", os.path.join("Trip", "IMG-20261127-WA0002.jpg"),
+            os.path.join("Trip", "Day 2", "IMG-20261127-WA0003.jpg")]
+    for k, rel in enumerate(rels):
+        jpeg(str(folder / rel), (600, 800), seed=k, quality=60)
+        jpeg(str(hd_dir / ("hd%d.jpg" % k)), (1200, 1600), seed=k)
+    items = {i.rel: i for i in read_folder(str(folder), Progress())}
+    assert sorted(items) == sorted(rels)
+    results = [Result(items[rel], "upgrade", str(hd_dir / ("hd%d.jpg" % k)), (1200, 1600), 1, "")
+               for k, rel in enumerate(rels)]
+    before = snapshot(str(folder))
+    run = up.upgrade(str(folder), results, Progress())
+    for k, rel in enumerate(rels):
+        assert open(folder / rel, "rb").read() == open(hd_dir / ("hd%d.jpg" % k), "rb").read()
+        assert os.path.isfile(os.path.join(run.backup_dir, rel))
+    assert up.restore(str(folder), run.backup_dir) == 3
+    assert snapshot(str(folder)) == before
+
+
+def test_old_backups_inside_chosen_folder_are_skipped(tmp_path, jpeg):
+    # User picks a parent folder (e.g. Downloads) that contains an earlier backup.
+    parent = tmp_path / "Downloads"
+    jpeg(str(parent / "New folder" / "IMG-20261127-WA0001.jpg"), (600, 800), seed=1)
+    jpeg(str(parent / "New folder_lowres_backup" / "20261202-105802" / "IMG-20261127-WA0001.jpg"), (300, 400), seed=1)
+    rels = [i.rel for i in read_folder(str(parent), Progress())]
+    assert rels == [os.path.join("New folder", "IMG-20261127-WA0001.jpg")]
+
+
 def test_skips_non_upgrade_results(tmp_path, jpeg):
     folder, results = setup_pair(tmp_path, jpeg)
     results[1].bucket = "none"

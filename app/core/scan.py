@@ -33,11 +33,16 @@ def date_from_name(name):
     return None
 
 
+BACKUP_SUFFIX = "_lowres_backup"  # HD Upgrader's own backup folders - never rescan them
+
+
 def list_media_files(folder):
-    """All photo/video paths under folder, skipping hidden folders (e.g. .sync)."""
+    """All photo/video paths under folder, skipping hidden folders (e.g. .sync) and
+    earlier HD Upgrader backups (a parent folder like Downloads may contain them)."""
     out = []
     for dirpath, dirnames, filenames in os.walk(folder):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        dirnames[:] = sorted(d for d in dirnames
+                             if not d.startswith(".") and not d.endswith(BACKUP_SUFFIX))
         for fn in sorted(filenames):
             if kind_of(fn) and not fn.endswith((".part", ".hdtmp")):
                 out.append(os.path.join(dirpath, fn))

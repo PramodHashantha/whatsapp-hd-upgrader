@@ -9,7 +9,7 @@ from datetime import datetime
 from . import match
 from .scan import list_media_files
 
-BACKUP_SUFFIX = "_lowres_backup"
+from .scan import BACKUP_SUFFIX  # noqa: E402  (shared with scan)
 LOG_NAME = "upgrade_log.csv"
 _RUN_RE = re.compile(r"^\d{8}-\d{6}(-\d+)?$")
 
