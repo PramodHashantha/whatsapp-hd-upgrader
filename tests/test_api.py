@@ -93,7 +93,40 @@ def test_api_phone_states_and_errors(tmp_path, fake_phone, jpeg, monkeypatch):
 
 def test_api_settings_roundtrip(tmp_path, fake_phone):
     api = make_api(tmp_path, fake_phone)
-    assert api.settings() == {"window_before": 1, "window_after": 14}
-    api.save_settings({"window_before": 2, "window_after": 30})
+    assert api.settings() == {"window_before": 1, "window_after": 14, "mirror_folder": ""}
+    api.save_settings({"window_before": 2, "window_after": 30, "mirror_folder": str(tmp_path / "copy")})
     again = make_api(tmp_path, fake_phone)
-    assert again.settings() == {"window_before": 2, "window_after": 30}
+    assert again.settings() == {"window_before": 2, "window_after": 30, "mirror_folder": str(tmp_path / "copy")}
+
+
+def test_api_folder_source_scan_needs_no_phone(tmp_path, fake_phone, jpeg, monkeypatch):
+    monkeypatch.setenv("FAKE_ADB_STATE", "none")
+    api = make_api(tmp_path, fake_phone)
+    pc, src = tmp_path / "pc", tmp_path / "Old phone"
+    jpeg(str(pc / "IMG-20261127-WA0001.jpg"), (600, 800), seed=1, quality=50)
+    jpeg(str(src / "IMG-20261128-WA0100.jpg"), (1200, 1600), seed=1)
+    api.set_folder(str(pc))
+    assert api.set_source("folder", str(src)) == {"kind": "folder", "path": str(src), "photos": 1, "videos": 0}
+    assert api.start_scan() == {"ok": True}
+    assert wait(api)["error"] is None
+    res = api.results()
+    assert len(res["upgrade"]) == 1 and res["source"] == "folder"
+    assert api.thumb("hd", "IMG-20261127-WA0001.jpg").startswith("data:image/jpeg")
+
+
+def test_api_mirror_flow(tmp_path, fake_phone, jpeg):
+    api = make_api(tmp_path, fake_phone)
+    jpeg(fake_phone.path("WA:WhatsApp Images/Private/IMG-20261128-WA0100.jpg"), (120, 160), seed=1)
+    jpeg(fake_phone.path("WA:WhatsApp Images/Sent/IMG-20261128-WA0101.jpg"), (120, 160), seed=2)
+    dest = str(tmp_path / "Phone copy")
+    api.save_settings({"mirror_folder": dest})
+    assert api.mirror_status_start() == {"ok": True}
+    wait(api)
+    st = api.mirror_status()
+    assert (st["total"], st["have"], st["todo"]) == (2, 0, 2) and st["free_bytes"] > 0
+    assert api.start_mirror(["image", "video"]) == {"ok": True}
+    assert wait(api)["error"] is None
+    assert api.mirror_summary()["copied"] == 2
+    api.mirror_status_start()
+    wait(api)
+    assert api.mirror_status()["todo"] == 0

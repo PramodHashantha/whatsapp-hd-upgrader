@@ -192,3 +192,45 @@ Matching code (`jpeg_size`, content signature, checks) moves into
 
 Visual styling details, thumbnail size/caching, exact ETA smoothing, test
 fixtures, icon.
+
+---
+
+## Addendum (2026-12-02): PC folder source + "Copy phone to PC"
+
+**Why:** the user wants to compare against media already on the PC, and to keep a
+full copy of the phone's WhatsApp media up to date without re-copying everything
+(first copy is slow, later ones should only fetch new files). Scanning the phone
+stays the main, default mode.
+
+**Measured:** phone has 26,069 WhatsApp media files, 19.6 GB (9.6 GB photos,
+10.0 GB videos). C: has ~29 GB free.
+
+### A. Source: "Folder on this PC"
+- Start screen gets a choice: **Phone** (default, recommended) or **A folder on
+  this PC** (+ folder picker). Folder mode needs no phone / USB debugging.
+- Pipeline lists the source folder's media (recursive, skipping hidden folders,
+  `*_lowres_backup` and the folder being upgraded) instead of the phone, then
+  applies the same date window, size rule, resolution/shape check (read locally)
+  and picture/frame matching. No copy stage.
+
+### B. "Copy phone to PC" (incremental mirror)
+- New screen from the rail. User picks a destination once (remembered).
+  Layout keeps the phone's structure: `<dest>\WhatsApp\WhatsApp Images\Private\…`,
+  `<dest>\WhatsApp Business\…`.
+- Before copying it shows: files/size on phone, already copied, still to copy
+  (files + GB), free space on the destination drive; refuses to start if the
+  remaining size does not fit.
+- A file counts as already copied when the same relative path exists with the
+  same size. Copies use `.part` + rename, resumable, Cancel stops between files,
+  3 consecutive failures = "lost connection" error. Never deletes anything.
+- Options: photos, videos (both on by default).
+
+### C. Reuse in phone scans
+- If a copy destination is set, the phone scan's copy stage first looks there:
+  a candidate that exists with the same size is used directly, not pulled.
+
+### Calls Claude made
+- Copy layout mirrors the phone folders (keeps Private/Sent apart, avoids name clashes).
+- "Already copied" = same path + same size (no hashing: fast, and WhatsApp never edits files in place).
+- Mirror never deletes files that disappeared from the phone.
+- Mirror destination stored in settings.json as `mirror_folder`.

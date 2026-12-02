@@ -36,21 +36,28 @@ def date_from_name(name):
 BACKUP_SUFFIX = "_lowres_backup"  # HD Upgrader's own backup folders - never rescan them
 
 
-def list_media_files(folder):
-    """All photo/video paths under folder, skipping hidden folders (e.g. .sync) and
-    earlier HD Upgrader backups (a parent folder like Downloads may contain them)."""
+def _norm(p):
+    return os.path.normcase(os.path.abspath(p))
+
+
+def list_media_files(folder, exclude=()):
+    """All photo/video paths under folder, skipping hidden folders (e.g. .sync),
+    earlier HD Upgrader backups (a parent folder like Downloads may contain them)
+    and any folder in `exclude` (e.g. the phone copy inside the chosen folder)."""
+    skip = {_norm(e) for e in exclude if e}
     out = []
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames[:] = sorted(d for d in dirnames
-                             if not d.startswith(".") and not d.endswith(BACKUP_SUFFIX))
+                             if not d.startswith(".") and not d.endswith(BACKUP_SUFFIX)
+                             and _norm(os.path.join(dirpath, d)) not in skip)
         for fn in sorted(filenames):
             if kind_of(fn) and not fn.endswith((".part", ".hdtmp")):
                 out.append(os.path.join(dirpath, fn))
     return out
 
 
-def read_folder(folder, progress):
-    paths = list_media_files(folder)
+def read_folder(folder, progress, exclude=()):
+    paths = list_media_files(folder, exclude)
     progress.stage("Reading your folder", total=len(paths))
     items = []
     for p in paths:

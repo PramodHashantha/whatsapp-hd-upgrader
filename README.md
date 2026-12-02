@@ -28,6 +28,23 @@ Your phone is only read. Nothing on it is changed, moved or deleted.
 On the last screen, **Restore originals** undoes the upgrade, and **Delete backup** removes the
 low-res copies once you're happy.
 
+### Look in a folder on this PC instead
+
+On the first screen, under **Look for HD copies in**, choose **A folder on this PC** and pick the
+folder that may hold the sharper copies: your phone copy (below), an old phone backup, a Google
+Photos export, anything. No phone or USB debugging needed. Matching works exactly the same.
+
+### Copy phone to PC
+
+**Copy phone to PC** in the left bar keeps a full copy of the phone's WhatsApp photos and videos
+on this PC, in the same folders as on the phone (`WhatsApp\WhatsApp Images\Private\...`).
+The first copy takes a while (about 20 GB for a busy phone). After that, only new files are
+copied: a file that is already there with the same size is skipped. It shows how much is new and
+the free space before starting, can be stopped at any time, and never deletes anything.
+
+Once you have a phone copy, phone scans use it too: possible matches that are already copied
+are read from the PC instead of the phone.
+
 Settings: the date range of phone files to check (default 1 day before to 14 days after your
 photos), and clearing the copied-file cache (`%LOCALAPPDATA%\HDUpgrader\cache`).
 

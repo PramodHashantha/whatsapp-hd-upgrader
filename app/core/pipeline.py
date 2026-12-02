@@ -5,14 +5,12 @@ import posixpath
 from dataclasses import dataclass
 
 from . import match
-from .phone import PullError, list_media, peek_headers, pull
-from .scan import date_from_name, read_folder
+from .errors import ScanError  # noqa: F401  (re-exported)
+from .mirror import mirror_path
+from .phone import PhoneFile, PullError, list_media, peek_headers, pull
+from .scan import date_from_name, list_media_files, read_folder
 
 MAX_CONSECUTIVE_PULL_FAILURES = 3
-
-
-class ScanError(Exception):
-    """A problem the user can fix (shown as-is in the app)."""
 
 
 @dataclass
@@ -39,7 +37,7 @@ def cache_dir(serial):
 
 
 def _phone_date(f):
-    return date_from_name(posixpath.basename(f.path)) or dt.date.fromtimestamp(f.mtime)
+    return date_from_name(_name(f)) or dt.date.fromtimestamp(f.mtime)
 
 
 def select_candidates(items, files, window=(-1, 14)):
@@ -72,19 +70,23 @@ def _local_path(root, f):
     return os.path.join(root, *f.path.lstrip("/").split("/"))
 
 
-def drop_impossible(candidates, items, adb, root, progress):
-    """Skip phone photos that could never be chosen as an upgrade, without copying
-    them: their resolution is read from the first bytes of the file. Uses the same
-    conditions as compare_image(), so the final results are unchanged."""
+def _name(f):
+    return posixpath.basename(f.path.replace("\\", "/"))
+
+
+def drop_impossible(candidates, items, adb, local_of, progress, stage="Checking photo sizes on the phone"):
+    """Skip photos that could never be chosen as an upgrade, without copying them:
+    files already on the PC are measured there, phone files by streaming their first
+    bytes. Uses the same conditions as compare_image(), so results are unchanged."""
     shapes = [i.dims for i in items if i.kind == "image" and i.dims]
     photos = [f for f in candidates if f.kind == "image"]
-    to_peek = [f for f in photos if not os.path.exists(_local_path(root, f))]
-    progress.stage("Checking photo sizes on the phone", total=len(to_peek))
+    to_peek = [f for f in photos if not os.path.exists(local_of(f))]
+    progress.stage(stage, total=len(to_peek))
     headers = peek_headers(adb, [f.path for f in to_peek], progress=progress) if to_peek else {}
     keep = []
     for f in candidates:
         if f.kind == "image":
-            local = _local_path(root, f)
+            local = local_of(f)
             dims = (match.image_size(local) if os.path.exists(local)
                     else match.size_from_bytes(headers.get(f.path)))
             if dims is not None and not match.could_be_upgrade(dims, shapes):
@@ -93,11 +95,11 @@ def drop_impossible(candidates, items, adb, root, progress):
     return keep
 
 
-def _fetch(adb, candidates, root, progress):
+def _fetch(adb, candidates, local_of, progress):
     local = {}
     todo = []
     for f in candidates:
-        dest = _local_path(root, f)
+        dest = local_of(f)
         local[f.path] = dest
         if not os.path.exists(dest):
             todo.append((f, dest))
@@ -115,11 +117,11 @@ def _fetch(adb, candidates, root, progress):
             if failures >= MAX_CONSECUTIVE_PULL_FAILURES:
                 raise ScanError("Lost the connection to the phone while copying. Reconnect it and "
                                 "scan again - files copied so far are kept.")
-        progress.advance(1, nbytes=f.size, message=posixpath.basename(f.path))
+        progress.advance(1, nbytes=f.size, message=_name(f))
     return [(f, local[f.path]) for f in candidates if f.path in local]
 
 
-def _bucket(item, cached):
+def _bucket(item, cached, where="on the phone"):
     if item.kind == "image":
         best = None
         saw_same = False
@@ -139,10 +141,10 @@ def _bucket(item, cached):
         if best:
             return Result(item, "upgrade", best[0], best[2], best[3], best[1])
         if saw_same:
-            return Result(item, "already", None, None, None, "phone copy is not higher resolution")
+            return Result(item, "already", None, None, None, "the copy %s is not higher resolution" % where)
         if item.dims and max(item.dims) > match.LOWRES_LONG_SIDE:
             return Result(item, "already", None, None, None, "already high resolution")
-        return Result(item, "none", None, None, None, "no HD copy on the phone")
+        return Result(item, "none", None, None, None, "no HD copy %s" % where)
 
     best = None
     saw_same = False
@@ -157,31 +159,66 @@ def _bucket(item, cached):
     if best:
         return Result(item, "upgrade", best[0], None, best[3], best[1])
     if saw_same:
-        return Result(item, "already", None, None, None, "phone copy is not larger")
-    return Result(item, "none", None, None, None, "no HD copy on the phone")
+        return Result(item, "already", None, None, None, "the copy %s is not larger" % where)
+    return Result(item, "none", None, None, None, "no HD copy %s" % where)
 
 
-def run_scan(folder, adb, progress, window=(-1, 14), cache_root=None):
-    items = read_folder(folder, progress)
+def list_folder_media(source, exclude, progress):
+    """Media in a PC folder, as PhoneFile records whose path is the local path."""
+    progress.stage("Listing the other folder", total=1)
+    files = []
+    for p in list_media_files(source, exclude=[exclude]):
+        st = os.stat(p)
+        files.append(PhoneFile(p, st.st_size, int(st.st_mtime), match.kind_of(p)))
+    progress.advance(1, message="%d files found" % len(files))
+    return files
+
+
+def run_scan(folder, adb, progress, window=(-1, 14), cache_root=None, source_folder=None,
+             mirror_folder=None):
+    """Find HD copies for `folder` on the phone (adb) or, with source_folder, in a PC folder.
+    With mirror_folder (a "Copy phone to PC" folder), phone files already copied there
+    are used directly instead of being copied again."""
+    items = read_folder(folder, progress, exclude=[source_folder, mirror_folder])
     if not items:
         raise ScanError("This folder has no photos or videos.")
-    files = list_media(adb, progress)
-    if not files:
-        raise ScanError("No WhatsApp photos or videos found on the phone.")
+    if source_folder:
+        files = list_folder_media(source_folder, folder, progress)
+        if not files:
+            raise ScanError("The other folder has no photos or videos.")
+
+        def local_of(f):
+            return f.path
+    else:
+        files = list_media(adb, progress)
+        if not files:
+            raise ScanError("No WhatsApp photos or videos found on the phone.")
+        root = cache_root or cache_dir(adb.serial)
+
+        def local_of(f):
+            if mirror_folder:
+                m = mirror_path(mirror_folder, f)
+                if m and os.path.isfile(m) and os.path.getsize(m) == f.size:
+                    return m
+            return _local_path(root, f)
     candidates = select_candidates(items, files, window)
-    root = cache_root or cache_dir(adb.serial)
-    candidates = drop_impossible(candidates, items, adb, root, progress)
-    cached = _fetch(adb, candidates, root, progress)
+    candidates = drop_impossible(candidates, items, adb, local_of, progress,
+                                 stage="Checking photo sizes" if source_folder
+                                 else "Checking photo sizes on the phone")
+    if source_folder:
+        cached = [(f, f.path) for f in candidates]
+    else:
+        cached = _fetch(adb, candidates, local_of, progress)
 
     progress.stage("Matching pictures", total=len(cached) + len(items))
     for f, path in cached:  # build signatures once (the slow part)
         progress.check()
         if f.kind == "image":
             match.signature(path)
-        progress.advance(1, message=posixpath.basename(f.path))
+        progress.advance(1, message=_name(f))
     results = []
     for item in items:
         progress.check()
-        results.append(_bucket(item, cached))
+        results.append(_bucket(item, cached, "in the other folder" if source_folder else "on the phone"))
         progress.advance(1, message=item.rel)
     return ScanReport(results, len(files), len(candidates), sum(f.size for f, _ in cached))

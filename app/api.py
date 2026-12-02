@@ -13,12 +13,14 @@ import threading
 from PIL import Image, ImageOps
 
 from .core import match, upgrade
-from .core.phone import Adb, device_name, find_adb, list_devices
+from .core.mirror import free_bytes, plan_mirror, run_mirror
+from .core.phone import Adb, device_name, find_adb, list_devices, list_media
 from .core.pipeline import ScanError, cache_dir, run_scan
 from .core.progress import Cancelled, Progress
 from .core.scan import list_media_files
 
-DEFAULT_SETTINGS = {"window_before": 1, "window_after": 14}
+DEFAULT_SETTINGS = {"window_before": 1, "window_after": 14, "mirror_folder": ""}
+KINDS = ("image", "video")
 THUMB_PX = 220
 
 
@@ -42,6 +44,10 @@ class Api:
         self._error = None
         self._thumbs = {}
         self._names = {}
+        self._source = ("phone", None)
+        self._mirror_plan = None
+        self._mirror_files = None
+        self._mirror_result = None
         self._lock = threading.Lock()
 
     # ---- folder -------------------------------------------------------
@@ -118,22 +124,130 @@ class Api:
             self._thread.start()
         return {"ok": True}
 
+    # ---- where to look: phone (default) or a folder on this PC ----------
+    def set_source(self, kind, path=None):
+        if kind == "folder":
+            if not path or not os.path.isdir(path):
+                return None
+            path = os.path.abspath(path)
+            files = list_media_files(path)
+            self._source = ("folder", path)
+            self._report = None
+            return {"kind": "folder", "path": path,
+                    "photos": sum(match.kind_of(f) == "image" for f in files),
+                    "videos": sum(match.kind_of(f) == "video" for f in files)}
+        self._source = ("phone", None)
+        self._report = None
+        return {"kind": "phone", "path": None, "photos": 0, "videos": 0}
+
+    def choose_source_folder(self):
+        picked = self._pick_folder()
+        return self.set_source("folder", picked) if picked else None
+
+    def _pick_folder(self):
+        import webview
+        picked = self._window.create_file_dialog(webview.FileDialog.FOLDER) if self._window else None
+        if not picked:
+            return None
+        return picked[0] if isinstance(picked, (list, tuple)) else picked
+
     def start_scan(self):
         if not self._folder:
             return {"ok": False, "error": "Choose a folder first."}
+        s = self.settings()
+        window = (-int(s["window_before"]), int(s["window_after"]))
+        kind, source = self._source
+        if kind == "folder":
+            if os.path.normcase(source) == os.path.normcase(self._folder):
+                return {"ok": False, "error": "Pick a different folder to look in - that is the folder you are upgrading."}
+
+            def job(progress):
+                self._report = None
+                self._report = run_scan(self._folder, None, progress, window=window, source_folder=source)
+            return self._start("scan", job)
+
         status = self.phone_status()
         if status["state"] != "ready":
             return {"ok": False, "error": "Connect the phone first."}
-        s = self.settings()
         adb = Adb(self._adb(), self._serial)
         cache = os.path.join(self._cache_root, self._serial) if self._cache_root else cache_dir(self._serial)
+        mirror = s["mirror_folder"] if s["mirror_folder"] and os.path.isdir(s["mirror_folder"]) else None
 
         def job(progress):
             self._report = None
-            self._report = run_scan(self._folder, adb, progress,
-                                    window=(-int(s["window_before"]), int(s["window_after"])),
-                                    cache_root=cache)
+            self._report = run_scan(self._folder, adb, progress, window=window, cache_root=cache,
+                                    mirror_folder=mirror)
         return self._start("scan", job)
+
+    # ---- copy phone media to this PC (only new files) ------------------
+    def choose_mirror_folder(self):
+        picked = self._pick_folder()
+        if not picked:
+            return None
+        self.save_settings({"mirror_folder": os.path.abspath(picked)})
+        self._mirror_plan = None
+        return os.path.abspath(picked)
+
+    def mirror_status_start(self):
+        """Background job: list the phone and work out what is new (takes a few seconds)."""
+        if self.phone_status()["state"] != "ready":
+            return {"ok": False, "error": "Connect the phone first."}
+        dest = self.settings()["mirror_folder"]
+        if not dest:
+            return {"ok": False, "error": "Choose where to keep the copy first."}
+        adb = Adb(self._adb(), self._serial)
+
+        def job(progress):
+            self._mirror_plan = None
+            files = list_media(adb, progress)
+            self._mirror_files = files
+            self._mirror_plan = {k: plan_mirror(files, dest, kinds=(k,)) for k in KINDS}
+        return self._start("mirror_status", job)
+
+    def mirror_status(self):
+        dest = self.settings()["mirror_folder"]
+        out = {"folder": dest, "ready": self._mirror_plan is not None,
+               "free_bytes": free_bytes(dest) if dest else 0}
+        if self._mirror_plan:
+            plans = list(self._mirror_plan.values())
+            out.update({"total": sum(p.total for p in plans), "have": sum(p.have for p in plans),
+                        "todo": sum(len(p.todo) for p in plans),
+                        "total_bytes": sum(p.total_bytes for p in plans),
+                        "todo_bytes": sum(p.todo_bytes for p in plans),
+                        "by_kind": {k: {"total": p.total, "have": p.have, "todo": len(p.todo),
+                                        "todo_bytes": p.todo_bytes, "total_bytes": p.total_bytes}
+                                    for k, p in self._mirror_plan.items()}})
+        return out
+
+    def start_mirror(self, kinds):
+        kinds = tuple(k for k in kinds if k in KINDS)
+        dest = self.settings()["mirror_folder"]
+        if not dest or not kinds:
+            return {"ok": False, "error": "Choose where to keep the copy, and photos or videos."}
+        if self.phone_status()["state"] != "ready":
+            return {"ok": False, "error": "Connect the phone first."}
+        adb = Adb(self._adb(), self._serial)
+        files = self._mirror_files
+
+        def job(progress):
+            self._mirror_result = None
+            self._mirror_result = run_mirror(adb, dest, progress, kinds=kinds, files=files)
+            self._mirror_plan = None  # out of date now
+        return self._start("mirror", job)
+
+    def mirror_summary(self):
+        r = self._mirror_result
+        return {"copied": r.copied if r else 0, "skipped": r.skipped if r else 0,
+                "failed": r.failed if r else 0, "bytes": r.bytes if r else 0,
+                "folder": self.settings()["mirror_folder"],
+                "cancelled": self._error == "cancelled"}
+
+    def open_mirror_folder(self):
+        dest = self.settings()["mirror_folder"]
+        if dest and os.path.isdir(dest):
+            os.startfile(dest)
+            return True
+        return False
 
     def start_upgrade(self, rels):
         if not self._report:
@@ -171,6 +285,8 @@ class Api:
         if self._report:
             out["phone_files"] = self._report.phone_files
             out["candidates"] = self._report.candidates
+        out["source"] = self._source[0]
+        out["source_path"] = self._source[1]
         return out
 
     def thumb(self, which, rel, size=THUMB_PX):
@@ -233,13 +349,20 @@ class Api:
                 data = json.load(f)
         except (OSError, ValueError):
             data = {}
-        return {k: int(data.get(k, v)) for k, v in DEFAULT_SETTINGS.items()}
+        out = {}
+        for k, v in DEFAULT_SETTINGS.items():
+            try:
+                out[k] = int(data.get(k, v)) if isinstance(v, int) else str(data.get(k, v) or "")
+            except (TypeError, ValueError):
+                out[k] = v
+        return out
 
     def save_settings(self, values):
         data = self.settings()
-        for k in DEFAULT_SETTINGS:
+        for k, default in DEFAULT_SETTINGS.items():
             if k in values:
-                data[k] = max(0, min(365, int(values[k])))
+                data[k] = (max(0, min(365, int(values[k]))) if isinstance(default, int)
+                           else str(values[k] or ""))
         os.makedirs(os.path.dirname(self._settings_path), exist_ok=True)
         with open(self._settings_path, "w", encoding="utf-8") as f:
             json.dump(data, f)

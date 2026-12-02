@@ -164,6 +164,53 @@ def test_phone_copies_that_cannot_be_upgrades_are_not_copied(tmp_path, fake_phon
     assert r.bucket == "upgrade" and r.hd_dims == (4160, 3120)  # most pixels wins
 
 
+def test_pc_folder_source_finds_hd_under_other_name(tmp_path, jpeg):
+    pc, src = tmp_path / "pc", tmp_path / "Phone copy"
+    jpeg(str(pc / "IMG-20261127-WA0005.jpg"), (1200, 1600), seed=1, quality=50)
+    hd = jpeg(str(src / "WhatsApp" / "WhatsApp Images" / "Private" / "IMG-20261128-WA0140.jpg"), (2400, 3200), seed=1)
+    jpeg(str(src / "WhatsApp" / "WhatsApp Images" / "Private" / "IMG-20261128-WA0141.jpg"), (2400, 3200), seed=2)
+    report = run_scan(str(pc), None, Progress(), source_folder=str(src))
+    r = by_rel(report)["IMG-20261127-WA0005.jpg"]
+    assert r.bucket == "upgrade" and os.path.samefile(r.hd_path, hd)
+    assert report.phone_files == 2
+
+
+def test_pc_source_containing_the_folder_ignores_it(tmp_path, jpeg):
+    # Upgrading Downloads\pc while the source is Downloads: pc's own files are not HD copies.
+    parent = tmp_path / "Downloads"
+    jpeg(str(parent / "pc" / "IMG-20261127-WA0005.jpg"), (1200, 1600), seed=1)
+    jpeg(str(parent / "other" / "IMG-20261128-WA0007.jpg"), (2400, 3200), seed=99)
+    r = by_rel(run_scan(str(parent / "pc"), None, Progress(), source_folder=str(parent)))["IMG-20261127-WA0005.jpg"]
+    assert r.bucket == "none"
+
+
+def test_source_inside_the_folder_is_not_upgraded(tmp_path, jpeg):
+    # Upgrading Downloads while the phone copy is Downloads\Phone copy.
+    parent = tmp_path / "Downloads"
+    jpeg(str(parent / "IMG-20261127-WA0005.jpg"), (1200, 1600), seed=1)
+    jpeg(str(parent / "Phone copy" / "IMG-20261128-WA0140.jpg"), (2400, 3200), seed=1)
+    report = run_scan(str(parent), None, Progress(), source_folder=str(parent / "Phone copy"))
+    assert [r.item.rel for r in report.results] == ["IMG-20261127-WA0005.jpg"]
+    assert report.results[0].bucket == "upgrade"
+
+
+def test_phone_scan_reuses_phone_copy_on_pc(tmp_path, fake_phone, jpeg):
+    from app.core.mirror import mirror_path
+    from app.core.phone import list_media
+    pc = tmp_path / "pc"
+    jpeg(str(pc / "IMG-20261127-WA0005.jpg"), (1200, 1600), seed=1, quality=50)
+    jpeg(fake_phone.path("WA:WhatsApp Images/Private/IMG-20261128-WA0140.jpg"), (2400, 3200), seed=1)
+    mirror = str(tmp_path / "Phone copy")
+    (f,) = list_media(Adb(fake_phone.adb), Progress())
+    os.makedirs(os.path.dirname(mirror_path(mirror, f)))
+    shutil.copy2(fake_phone.path("WA:WhatsApp Images/Private/IMG-20261128-WA0140.jpg"), mirror_path(mirror, f))
+    report = run_scan(str(pc), Adb(fake_phone.adb), Progress(), cache_root=str(tmp_path / "cache"),
+                      mirror_folder=mirror)
+    assert not os.path.exists(os.path.join(fake_phone.root, ".pulls"))  # nothing pulled
+    r = by_rel(report)["IMG-20261127-WA0005.jpg"]
+    assert r.bucket == "upgrade" and r.hd_path == mirror_path(mirror, f)
+
+
 def test_select_candidates_rules():
     items = [LocalItem("IMG-20261127-WA0001.jpg", "IMG-20261127-WA0001.jpg", "image", 150_000, (1200, 1600), D27),
              LocalItem("VID-20261127-WA0001.mp4", "VID-20261127-WA0001.mp4", "video", 2_000_000, None, D27)]

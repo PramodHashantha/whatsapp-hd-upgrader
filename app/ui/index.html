@@ -19,10 +19,15 @@
 
     <ol class="steps" aria-label="Steps">
       <li data-step="choose"><span class="num">1</span>Choose folder</li>
-      <li data-step="scan"><span class="num">2</span>Scan phone</li>
+      <li data-step="scan"><span class="num">2</span><span id="stepScanLabel">Scan phone</span></li>
       <li data-step="review"><span class="num">3</span>Review</li>
       <li data-step="upgrade"><span class="num">4</span>Upgrade</li>
     </ol>
+
+    <button class="rail-tool" id="openMirror">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3" width="8" height="15" rx="1.8"/><path d="M14 7h4.5A2.5 2.5 0 0 1 21 9.5V19a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M15.5 13.5l2 2 2-2M17.5 10v5.5"/></svg>
+      <span><strong>Copy phone to PC</strong><small id="mirrorRailSub">Keep a copy of all WhatsApp media</small></span>
+    </button>
 
     <div class="rail-foot">
       <div class="phone-pill" id="phonePill" data-state="none">
@@ -36,8 +41,8 @@
   <main class="stage">
     <!-- 1. Choose -->
     <section class="screen" id="screen-choose">
-      <h1>Find HD copies on your phone</h1>
-      <p class="lead">Pick a folder of WhatsApp photos on this PC. HD Upgrader looks for sharper copies of the same pictures on your phone and swaps them in. Your phone is only read, never changed.</p>
+      <h1 id="chooseTitle">Find HD copies on your phone</h1>
+      <p class="lead" id="chooseLead">Pick a folder of WhatsApp photos on this PC. HD Upgrader looks for sharper copies of the same pictures on your phone and swaps them in. Your phone is only read, never changed.</p>
 
       <div class="banner error" id="chooseError" hidden></div>
 
@@ -49,6 +54,26 @@
         </span>
         <span class="folder-action" id="folderAction">Browse</span>
       </button>
+
+      <h2 class="sub">Look for HD copies in</h2>
+      <div class="segmented" role="radiogroup" aria-label="Look for HD copies in">
+        <button role="radio" aria-checked="true" data-source="phone">
+          <strong>Phone</strong><small>Recommended · reads the phone over USB</small>
+        </button>
+        <button role="radio" aria-checked="false" data-source="folder">
+          <strong>A folder on this PC</strong><small>A phone copy, an old backup, or any folder</small>
+        </button>
+      </div>
+
+      <button class="folder-pick source-pick" id="pickSource" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4l2 2.2h7A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+        <span class="folder-text">
+          <strong id="sourceName">Choose where to look</strong>
+          <small id="sourceMeta">Sub-folders are included</small>
+        </span>
+        <span class="folder-action" id="sourceAction">Browse</span>
+      </button>
+      <button class="link-btn" id="useMirror" hidden></button>
 
       <div class="phone-help" id="phoneHelp" hidden>
         <h2 id="phoneHelpTitle">Connect your phone</h2>
@@ -63,7 +88,7 @@
 
     <!-- 2. Scanning -->
     <section class="screen" id="screen-scanning" hidden>
-      <h1>Scanning your phone</h1>
+      <h1 id="scanTitle">Scanning your phone</h1>
       <p class="lead" id="scanLead">Looking for sharper copies of the photos in your folder.</p>
       <ol class="tasks" id="scanTasks"></ol>
       <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="scanMeter"><span></span></div>
@@ -82,7 +107,7 @@
         <p class="lead" id="reviewLead"></p>
         <div class="tabs" role="tablist">
           <button role="tab" data-tab="upgrade" aria-selected="true">Can upgrade <b id="countUpgrade">0</b></button>
-          <button role="tab" data-tab="none" aria-selected="false">No HD on phone <b id="countNone">0</b></button>
+          <button role="tab" data-tab="none" aria-selected="false"><span id="tabNoneLabel">No HD on phone</span> <b id="countNone">0</b></button>
           <button role="tab" data-tab="already" aria-selected="false">Already HD <b id="countAlready">0</b></button>
           <span class="tab-tools" id="selectTools">
             <button class="link-btn" id="selAll">Select all</button>
@@ -124,6 +149,51 @@
         <button class="secondary" id="restoreBtn">Restore originals</button>
         <button class="secondary danger" id="deleteBackupBtn">Delete backup</button>
         <button class="link-btn" id="againBtn">Upgrade another folder</button>
+      </div>
+    </section>
+    <!-- Copy phone to PC -->
+    <section class="screen" id="screen-mirror" hidden>
+      <h1>Copy phone to PC</h1>
+      <p class="lead">Keep a copy of your phone’s WhatsApp photos and videos on this PC. The first copy takes a while; after that only new files are copied. Nothing on the phone is changed or deleted.</p>
+
+      <div class="banner error" id="mirrorError" hidden></div>
+
+      <button class="folder-pick" id="pickMirror">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4l2 2.2h7A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+        <span class="folder-text">
+          <strong id="mirrorName">Choose where to keep the copy</strong>
+          <small id="mirrorMeta">Needs about 20 GB for a full copy</small>
+        </span>
+        <span class="folder-action" id="mirrorAction">Browse</span>
+      </button>
+
+      <div id="mirrorPanel" hidden>
+        <p class="checking" id="mirrorChecking"><span class="spin"></span>Checking what’s new on the phone…</p>
+        <table class="kinds" id="mirrorKinds" hidden>
+          <thead><tr><th></th><th>On phone</th><th>Already copied</th><th>New</th></tr></thead>
+          <tbody>
+            <tr><td><label><input type="checkbox" id="mkImage" checked> Photos</label></td>
+                <td id="mkImageTotal"></td><td id="mkImageHave"></td><td id="mkImageNew"></td></tr>
+            <tr><td><label><input type="checkbox" id="mkVideo" checked> Videos</label></td>
+                <td id="mkVideoTotal"></td><td id="mkVideoHave"></td><td id="mkVideoNew"></td></tr>
+          </tbody>
+        </table>
+        <p class="hint" id="mirrorSpace"></p>
+      </div>
+
+      <div id="mirrorRun" hidden>
+        <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="mirrorMeter"><span></span></div>
+        <div class="meter-row"><span id="mirrorCount"></span><span id="mirrorEta"></span></div>
+        <p class="current" id="mirrorCurrent"></p>
+      </div>
+
+      <p class="check" id="mirrorDone" hidden></p>
+
+      <div class="actions wrap">
+        <button class="primary" id="mirrorStart" disabled>Copy new files</button>
+        <button class="secondary" id="mirrorCancel" hidden>Stop</button>
+        <button class="secondary" id="mirrorOpen" hidden>Open folder</button>
+        <button class="link-btn" id="mirrorBack">Back</button>
       </div>
     </section>
   </main>
