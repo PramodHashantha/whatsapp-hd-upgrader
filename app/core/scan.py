@@ -1,0 +1,60 @@
+"""Read the PC folder: which photos/videos are there, their size, dimensions and date."""
+import datetime as dt
+import os
+import re
+from dataclasses import dataclass
+
+from .match import image_size, kind_of
+
+_DATE_PATTERNS = [
+    re.compile(r"(?:IMG|VID|PTT|AUD|STK|DOC)-(\d{4})(\d{2})(\d{2})-WA", re.I),
+    re.compile(r"WhatsApp (?:Image|Video) (\d{4})-(\d{2})-(\d{2}) at", re.I),
+]
+
+
+@dataclass
+class LocalItem:
+    path: str
+    rel: str
+    kind: str            # "image" | "video"
+    size: int
+    dims: tuple | None
+    date: dt.date | None
+
+
+def date_from_name(name):
+    for pat in _DATE_PATTERNS:
+        m = pat.search(name)
+        if m:
+            try:
+                return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            except ValueError:
+                return None
+    return None
+
+
+def list_media_files(folder):
+    """All photo/video paths under folder, skipping hidden folders (e.g. .sync)."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        for fn in sorted(filenames):
+            if kind_of(fn) and not fn.endswith((".part", ".hdtmp")):
+                out.append(os.path.join(dirpath, fn))
+    return out
+
+
+def read_folder(folder, progress):
+    paths = list_media_files(folder)
+    progress.stage("Reading your folder", total=len(paths))
+    items = []
+    for p in paths:
+        progress.check()
+        name = os.path.basename(p)
+        kind = kind_of(name)
+        st = os.stat(p)
+        date = date_from_name(name) or dt.date.fromtimestamp(st.st_mtime)
+        dims = image_size(p) if kind == "image" else None
+        items.append(LocalItem(p, os.path.relpath(p, folder), kind, st.st_size, dims, date))
+        progress.advance(1, message=name)
+    return items

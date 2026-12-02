@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HD Upgrader</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="3" y="11" width="12" height="16" rx="2"/>
+        <rect x="9" y="4" width="20" height="24" rx="2.5" class="big"/>
+      </svg>
+      <span>HD Upgrader</span>
+    </div>
+
+    <ol class="steps" aria-label="Steps">
+      <li data-step="choose"><span class="num">1</span>Choose folder</li>
+      <li data-step="scan"><span class="num">2</span>Scan phone</li>
+      <li data-step="review"><span class="num">3</span>Review</li>
+      <li data-step="upgrade"><span class="num">4</span>Upgrade</li>
+    </ol>
+
+    <div class="rail-foot">
+      <div class="phone-pill" id="phonePill" data-state="none">
+        <span class="dot"></span>
+        <span class="phone-text"><strong id="phoneName">No phone</strong><small id="phoneSub">Connect with a USB cable</small></span>
+      </div>
+      <button class="link-btn" id="openSettings">Settings</button>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <!-- 1. Choose -->
+    <section class="screen" id="screen-choose">
+      <h1>Find HD copies on your phone</h1>
+      <p class="lead">Pick a folder of WhatsApp photos on this PC. HD Upgrader looks for sharper copies of the same pictures on your phone and swaps them in. Your phone is only read, never changed.</p>
+
+      <div class="banner error" id="chooseError" hidden></div>
+
+      <button class="folder-pick" id="pickFolder">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4l2 2.2h7A2.5 2.5 0 0 1 21 8.7v8.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+        <span class="folder-text">
+          <strong id="folderName">Choose a folder</strong>
+          <small id="folderMeta">Photos and videos in sub-folders are included</small>
+        </span>
+        <span class="folder-action" id="folderAction">Browse</span>
+      </button>
+
+      <div class="phone-help" id="phoneHelp" hidden>
+        <h2 id="phoneHelpTitle">Connect your phone</h2>
+        <div id="phoneHelpBody"></div>
+      </div>
+
+      <div class="actions">
+        <button class="primary" id="scanBtn" disabled>Scan phone</button>
+        <span class="hint" id="scanHint">Choose a folder to continue</span>
+      </div>
+    </section>
+
+    <!-- 2. Scanning -->
+    <section class="screen" id="screen-scanning" hidden>
+      <h1>Scanning your phone</h1>
+      <p class="lead" id="scanLead">Looking for sharper copies of the photos in your folder.</p>
+      <ol class="tasks" id="scanTasks"></ol>
+      <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="scanMeter"><span></span></div>
+      <div class="meter-row">
+        <span id="scanCount"></span>
+        <span id="scanEta"></span>
+      </div>
+      <p class="current" id="scanCurrent"></p>
+      <div class="actions"><button class="secondary" id="scanCancel">Cancel</button></div>
+    </section>
+
+    <!-- 3. Review -->
+    <section class="screen review" id="screen-review" hidden>
+      <div class="review-head">
+        <h1 id="reviewTitle">Review</h1>
+        <p class="lead" id="reviewLead"></p>
+        <div class="tabs" role="tablist">
+          <button role="tab" data-tab="upgrade" aria-selected="true">Can upgrade <b id="countUpgrade">0</b></button>
+          <button role="tab" data-tab="none" aria-selected="false">No HD on phone <b id="countNone">0</b></button>
+          <button role="tab" data-tab="already" aria-selected="false">Already HD <b id="countAlready">0</b></button>
+          <span class="tab-tools" id="selectTools">
+            <button class="link-btn" id="selAll">Select all</button>
+            <button class="link-btn" id="selNone">Select none</button>
+          </span>
+        </div>
+      </div>
+      <div class="list" id="list"></div>
+      <div class="empty" id="emptyState" hidden></div>
+      <footer class="review-foot">
+        <span class="hint" id="backupHint"></span>
+        <button class="secondary" id="rescanBtn">Scan again</button>
+        <button class="primary" id="upgradeBtn">Upgrade</button>
+      </footer>
+    </section>
+
+    <!-- 4a. Upgrading -->
+    <section class="screen" id="screen-upgrading" hidden>
+      <h1>Upgrading photos</h1>
+      <p class="lead">Each low-res photo moves to the backup folder and its HD copy takes its place, with the same name.</p>
+      <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="upMeter"><span></span></div>
+      <div class="meter-row"><span id="upCount"></span><span id="upEta"></span></div>
+      <p class="current" id="upCurrent"></p>
+      <div class="actions"><button class="secondary" id="upCancel">Stop after this photo</button></div>
+    </section>
+
+    <!-- 4b. Done -->
+    <section class="screen" id="screen-done" hidden>
+      <div class="result">
+        <span class="big-num" id="doneNum">0</span>
+        <span class="big-label" id="doneLabel">photos upgraded</span>
+      </div>
+      <p class="check" id="doneCheck"></p>
+      <div class="banner error" id="doneErrors" hidden></div>
+      <dl class="facts" id="doneFacts"></dl>
+      <div class="actions wrap">
+        <button class="primary" id="openFolder">Open folder</button>
+        <button class="secondary" id="openBackup">Open backup</button>
+        <button class="secondary" id="restoreBtn">Restore originals</button>
+        <button class="secondary danger" id="deleteBackupBtn">Delete backup</button>
+        <button class="link-btn" id="againBtn">Upgrade another folder</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- before / after preview -->
+<dialog id="preview" class="sheet">
+  <div class="compare">
+    <figure><img id="pvBefore" alt=""><figcaption id="pvBeforeCap"></figcaption></figure>
+    <figure><img id="pvAfter" alt=""><figcaption id="pvAfterCap"></figcaption></figure>
+  </div>
+  <form method="dialog" class="sheet-foot"><span id="pvName" class="hint"></span><button class="secondary">Close</button></form>
+</dialog>
+
+<!-- confirm -->
+<dialog id="confirm" class="sheet small">
+  <h2 id="cfTitle"></h2>
+  <p id="cfBody"></p>
+  <form method="dialog" class="sheet-foot">
+    <button class="secondary" value="no">Cancel</button>
+    <button class="primary" id="cfYes" value="yes">OK</button>
+  </form>
+</dialog>
+
+<!-- settings -->
+<dialog id="settings" class="sheet small">
+  <h2>Settings</h2>
+  <p class="hint">HD copies are usually saved on the phone a little after the photo date. HD Upgrader only copies phone files from this date range.</p>
+  <div class="field-row">
+    <label>Days before <input type="number" min="0" max="365" id="setBefore"></label>
+    <label>Days after <input type="number" min="0" max="365" id="setAfter"></label>
+  </div>
+  <div class="cache-row">
+    <span>Copied phone files kept for faster rescans: <strong id="cacheSize">…</strong></span>
+    <button class="secondary" id="clearCache">Clear</button>
+  </div>
+  <form method="dialog" class="sheet-foot">
+    <button class="secondary" value="cancel">Cancel</button>
+    <button class="primary" id="saveSettings" value="save">Save</button>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

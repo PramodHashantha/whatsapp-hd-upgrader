@@ -1,0 +1,16 @@
+# build output (recreate with build.ps1)
+dist/
+build/
+*.spec
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# local logs / tool state
+hd_replace_log_*.csv
+.superpowers/
+
+# old experiment, not part of the app
+probe_phone_mtp.ps1
