@@ -5,7 +5,7 @@ import posixpath
 from dataclasses import dataclass
 
 from . import match
-from .phone import PullError, list_media, pull
+from .phone import PullError, list_media, peek_headers, pull
 from .scan import date_from_name, read_folder
 
 MAX_CONSECUTIVE_PULL_FAILURES = 3
@@ -68,11 +68,36 @@ def select_candidates(items, files, window=(-1, 14)):
     return out
 
 
+def _local_path(root, f):
+    return os.path.join(root, *f.path.lstrip("/").split("/"))
+
+
+def drop_impossible(candidates, items, adb, root, progress):
+    """Skip phone photos that could never be chosen as an upgrade, without copying
+    them: their resolution is read from the first bytes of the file. Uses the same
+    conditions as compare_image(), so the final results are unchanged."""
+    shapes = [i.dims for i in items if i.kind == "image" and i.dims]
+    photos = [f for f in candidates if f.kind == "image"]
+    to_peek = [f for f in photos if not os.path.exists(_local_path(root, f))]
+    progress.stage("Checking photo sizes on the phone", total=len(to_peek))
+    headers = peek_headers(adb, [f.path for f in to_peek], progress=progress) if to_peek else {}
+    keep = []
+    for f in candidates:
+        if f.kind == "image":
+            local = _local_path(root, f)
+            dims = (match.image_size(local) if os.path.exists(local)
+                    else match.size_from_bytes(headers.get(f.path)))
+            if dims is not None and not match.could_be_upgrade(dims, shapes):
+                continue  # known resolution that can't beat any PC photo of its shape
+        keep.append(f)
+    return keep
+
+
 def _fetch(adb, candidates, root, progress):
     local = {}
     todo = []
     for f in candidates:
-        dest = os.path.join(root, *f.path.lstrip("/").split("/"))
+        dest = _local_path(root, f)
         local[f.path] = dest
         if not os.path.exists(dest):
             todo.append((f, dest))
@@ -145,6 +170,7 @@ def run_scan(folder, adb, progress, window=(-1, 14), cache_root=None):
         raise ScanError("No WhatsApp photos or videos found on the phone.")
     candidates = select_candidates(items, files, window)
     root = cache_root or cache_dir(adb.serial)
+    candidates = drop_impossible(candidates, items, adb, root, progress)
     cached = _fetch(adb, candidates, root, progress)
 
     progress.stage("Matching pictures", total=len(cached) + len(items))

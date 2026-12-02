@@ -4,6 +4,8 @@ Only `adb devices`, `adb shell find/stat` and `adb pull` are used - nothing on
 the phone is ever changed.
 """
 import os
+import re
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -72,6 +74,11 @@ class Adb:
                               encoding="utf-8", errors="replace", timeout=timeout,
                               creationflags=_NO_WINDOW)
 
+    def run_raw(self, *args, timeout=600):
+        """Like run(), but stdout is raw bytes (for `exec-out`)."""
+        return subprocess.run(self.base + list(args), capture_output=True, timeout=timeout,
+                              creationflags=_NO_WINDOW)
+
     def shell(self, *words, timeout=600):
         # adb joins shell arguments with spaces and hands them to the phone's
         # shell, so each word must be quoted for paths with spaces to survive.
@@ -137,6 +144,34 @@ def list_media(adb, progress):
         files += _parse_listing(root, r.stdout)
         progress.advance(1, message="%d files found" % len(files))
     return files
+
+
+def peek_headers(adb, paths, nbytes=16384, batch=80, progress=None):
+    """First `nbytes` of each phone file, streamed without copying the files.
+
+    A photo's width and height live near the start of the file, so this tells
+    the resolution of hundreds of files for the cost of a few MB.
+    Returns {path: bytes}; files that could not be read are missing or empty.
+    """
+    out = {}
+    for start in range(0, len(paths), batch):
+        if progress:
+            progress.check()
+        chunk = paths[start:start + batch]
+        token = secrets.token_hex(8)
+        parts = ["printf '\\n%s:%d\\n'; head -c %d %s 2>/dev/null" % (token, i, nbytes, shlex.quote(p))
+                 for i, p in enumerate(chunk)]
+        try:
+            r = adb.run_raw("exec-out", "; ".join(parts), timeout=300)
+            data = r.stdout
+        except subprocess.TimeoutExpired:
+            data = b""
+        pieces = re.split(b"\n" + token.encode() + rb":(\d+)\n", data)
+        for idx, body in zip(pieces[1::2], pieces[2::2]):
+            out[chunk[int(idx)]] = body
+        if progress:
+            progress.advance(len(chunk))
+    return out
 
 
 def pull(adb, remote, local):

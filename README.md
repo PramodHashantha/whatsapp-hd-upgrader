@@ -17,8 +17,9 @@ Your phone is only read. Nothing on it is changed, moved or deleted.
    Settings → Additional settings → Developer options → **USB debugging**.
    Tap **Allow** when the phone asks.
 3. **Choose folder**: pick the folder with your WhatsApp photos.
-4. **Scan phone**: lists the phone's WhatsApp media (a few seconds), copies only the likely HD
-   copies near your photos' dates, and matches them by picture.
+4. **Scan phone**: lists the phone's WhatsApp media (a few seconds), checks each photo's
+   resolution on the phone, copies only the possible HD copies near your photos' dates, and
+   matches them by picture.
 5. **Review**: tick what to upgrade. Click a thumbnail to compare before and after.
 6. **Upgrade**: each low-res photo moves to `<folder>_lowres_backup\<date-time>\` next to your
    folder, and its HD copy takes its place with the same name. Photos without an HD copy stay as
@@ -35,7 +36,11 @@ photos), and clearing the copied-file cache (`%LOCALAPPDATA%\HDUpgrader\cache`).
 - Photos: a tiny grayscale fingerprint of each picture. The same photo at different quality
   scores 0–1.5; different photos, even burst shots, score 5 or more. Matches need a score of
   3.0 or less, more pixels, and the same shape.
-- Videos: same length (checked with ffprobe if installed) and at least 5% larger.
+- Before copying, the app reads just the first few KB of each phone photo (where the width and
+  height are stored) and skips any that can't beat one of your photos. Only possible matches are
+  copied.
+- Videos: same length **and** the same frames at 20%, 50% and 80% of the clip, and at least 5%
+  larger. This needs ffmpeg installed; without it, videos are never replaced.
 
 ## For developers
 

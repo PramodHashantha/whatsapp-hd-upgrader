@@ -48,6 +48,19 @@ def test_list_media_handles_spaces_and_business_root(fake_phone, jpeg):
     assert (vid.size, vid.kind) == (5000, "video") and vid.mtime > 0
 
 
+def test_peek_headers_reads_file_starts(fake_phone, jpeg):
+    from app.core.phone import peek_headers
+    a = jpeg(fake_phone.path("WA:WhatsApp Images/Private/IMG 1.jpg"), (400, 300), seed=1)
+    b = jpeg(fake_phone.path("WA:WhatsApp Images/Private/IMG-2 & co.jpg"), (30, 40), seed=2)
+    paths = [fake_phone.remote("WA:WhatsApp Images/Private/IMG 1.jpg"),
+             fake_phone.remote("WA:WhatsApp Images/Private/missing.jpg"),
+             fake_phone.remote("WA:WhatsApp Images/Private/IMG-2 & co.jpg")]
+    got = peek_headers(Adb(fake_phone.adb), paths, nbytes=500, batch=2)
+    assert got[paths[0]] == open(a, "rb").read()[:500]
+    assert got[paths[2]] == open(b, "rb").read()[:500]
+    assert not got.get(paths[1])
+
+
 def test_pull_failure_leaves_no_file(fake_phone, tmp_path):
     dest = str(tmp_path / "out" / "missing.jpg")
     with pytest.raises(PullError):

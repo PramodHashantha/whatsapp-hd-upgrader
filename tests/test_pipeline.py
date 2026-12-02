@@ -149,6 +149,21 @@ def test_photos_without_name_date_do_not_limit_dates(tmp_path, fake_phone, jpeg)
     assert r.bucket == "upgrade", r.reason
 
 
+def test_phone_copies_that_cannot_be_upgrades_are_not_copied(tmp_path, fake_phone, jpeg):
+    pc = tmp_path / "pc"
+    jpeg(str(pc / "IMG-20261127-WA0005.jpg"), (1200, 1600), seed=1, quality=40)
+    folder = "WA:WhatsApp Images/Private/"
+    jpeg(fake_phone.path(folder + "IMG-20261128-WA0140.jpg"), (2400, 3200), seed=1)            # the HD copy
+    jpeg(fake_phone.path(folder + "IMG-20261128-WA0141.jpg"), (1200, 1600), seed=2, quality=98)  # same res, bigger file
+    jpeg(fake_phone.path(folder + "IMG-20261128-WA0142.jpg"), (1000, 1000), seed=3, quality=98)  # square: wrong shape
+    jpeg(fake_phone.path(folder + "IMG-20261128-WA0143.jpg"), (4160, 3120), seed=1)            # rotated HD: keep
+    report = scan(pc, fake_phone, tmp_path)
+    pulled = int(open(os.path.join(fake_phone.root, ".pulls")).read())
+    assert pulled == 2 and report.candidates == 2
+    r = by_rel(report)["IMG-20261127-WA0005.jpg"]
+    assert r.bucket == "upgrade" and r.hd_dims == (4160, 3120)  # most pixels wins
+
+
 def test_select_candidates_rules():
     items = [LocalItem("IMG-20261127-WA0001.jpg", "IMG-20261127-WA0001.jpg", "image", 150_000, (1200, 1600), D27),
              LocalItem("VID-20261127-WA0001.mp4", "VID-20261127-WA0001.mp4", "video", 2_000_000, None, D27)]

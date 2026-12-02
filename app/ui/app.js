@@ -11,7 +11,7 @@ const state = {
   polling: null,
 };
 
-const SCAN_STAGES = ["Reading your folder", "Listing phone", "Copying likely HD copies", "Matching pictures"];
+const SCAN_STAGES = ["Reading your folder", "Listing phone", "Checking photo sizes on the phone", "Copying likely HD copies", "Matching pictures"];
 
 /* ---------- formatting ---------- */
 function fmtBytes(n) {

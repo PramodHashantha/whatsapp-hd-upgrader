@@ -55,3 +55,25 @@ def test_video_longer_is_different(tmp_path):
     assert match.compare_video(low, hd_same)[0] == "upgrade"
     assert match.compare_video(low, hd_long)[0] == "different"
     assert match.compare_video(hd_same, low)[0] == "already"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs ffmpeg")
+def test_different_video_same_length_is_different(tmp_path):
+    # Real bug: 13 of 20 video "upgrades" were other clips that just had the same length.
+    def clip(path, src, size, rate):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                        "%s=duration=3:size=%s:rate=30" % (src, size), "-b:v", rate, path], check=True)
+        return path
+    low = clip(str(tmp_path / "low.mp4"), "testsrc", "320x568", "200k")
+    other = clip(str(tmp_path / "other.mp4"), "smptebars", "1080x1920", "4M")
+    verdict, reason = match.compare_video(low, other)
+    assert verdict == "different", reason
+
+
+def test_video_without_ffmpeg_is_never_upgraded(tmp_path, monkeypatch):
+    low, hd = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    low.write_bytes(b"x" * 1000)
+    hd.write_bytes(b"y" * 5000)
+    monkeypatch.setattr(match.shutil, "which", lambda name: None)
+    verdict, reason = match.compare_video(str(low), str(hd))
+    assert verdict == "different" and "ffmpeg" in reason

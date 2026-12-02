@@ -29,6 +29,13 @@ if a and a[0] == "devices":
 if STATE != "device":
     sys.stderr.write("adb: device unauthorized.\n")
     sys.exit(1)
+if a[0] == "exec-out":
+    # raw binary output, like the real `adb exec-out`
+    cmd = " ".join(a[1:]).replace("/sdcard", PHONE + "/sdcard")
+    r = subprocess.run([BASH, "-c", cmd], capture_output=True)
+    sys.stdout.buffer.write(r.stdout)
+    sys.stdout.flush()
+    sys.exit(r.returncode)
 if a[0] == "shell" and " ".join(a[1:]).startswith("getprop"):
     prop = " ".join(a[1:]).split()[-1].strip("'")
     print(os.environ.get("FAKE_ADB_PROP_" + prop.replace(".", "_"), ""))
